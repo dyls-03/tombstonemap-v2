@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
+import { redisKey } from "./redis-keys";
 
 // Shared, atomic counters work across server instances. Raw emails are never stored.
 export async function allowAuthAttempt(action: string, identifier: string): Promise<boolean> {
@@ -9,7 +10,7 @@ export async function allowAuthAttempt(action: string, identifier: string): Prom
     return process.env.NODE_ENV !== "production";
   }
   const digest = createHash("sha256").update(identifier.toLowerCase()).digest("hex");
-  const key = `tombstone:auth:${action}:${digest}`;
+  const key = redisKey(`auth:${action}:${digest}`);
   try {
     const attempts = await Redis.fromEnv().eval<[number], number>(
       "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return n",

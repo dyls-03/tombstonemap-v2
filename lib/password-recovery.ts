@@ -3,9 +3,10 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { Redis } from "@upstash/redis";
+import { redisKey } from "./redis-keys";
 
 const COOKIE = "tombstone-password-recovery";
-const keyFor = (token: string) => `tombstone:recovery:${createHash("sha256").update(token).digest("hex")}`;
+const keyFor = (token: string) => redisKey(`recovery:${createHash("sha256").update(token).digest("hex")}`);
 
 function recoveryStore() {
   return process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN ? Redis.fromEnv() : null;

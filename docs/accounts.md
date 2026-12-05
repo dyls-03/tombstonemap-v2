@@ -19,6 +19,12 @@ The application never needs a Supabase secret/service-role key.
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: distributed account-action
   limits and single-use password recovery. Production auth actions fail closed
   on a missing/unavailable store. Password recovery requires Redis even locally.
+- `REDIS_NAMESPACE`: use `tombstonemap:test` locally and in the protected preview
+  to reuse one Redis database without sharing temporary viewer counts, login
+  limits or recovery records with the live site. Existing deployments can leave
+  it unset to retain their legacy keys; a future live namespace can be
+  `tombstonemap:production`. Namespaces separate keys, not permissions or quotas:
+  the Redis credential still has its existing database access, and usage is shared.
 - `ACCOUNTS_SIGNUP_ENABLED`: leave `false` until the steps below are complete.
   `true` opens the application form only when the origin/name/email are valid.
 
@@ -29,7 +35,9 @@ React Server Component responses, callbacks or account API routes.
 
 ## Supabase Auth and email
 
-1. Use a separate staging Supabase project and Redis database. Set **Allow new
+1. Use a separate staging Supabase project. One Redis database can serve staging
+   and production using different `REDIS_NAMESPACE` values as described above.
+   Set **Allow new
    users to sign up** off until ready. The application signup flag cannot prevent
    a caller from reaching Supabase Auth directly.
 2. Enable email/password authentication and **Confirm email**. Without provider
@@ -42,7 +50,12 @@ React Server Component responses, callbacks or account API routes.
 4. Configure a production SMTP sender with a domain you control and verify SPF,
    DKIM and DMARC. Test confirmation and recovery delivery. The default Supabase
    email service is unsuitable as a general production delivery service.
-5. The callback supports PKCE `code` and explicit token-hash templates:
+5. The callback supports both the default confirmation/reset templates using
+   PKCE `code` and optional custom token-hash templates. For initial tests, leave
+   the templates unchanged and open the email link in the same browser/profile
+   where the request started. Editing templates is not a prerequisite. Set up
+   custom SMTP before customizing templates when the dashboard requires it.
+   Optional token-hash links are:
 
    ```text
    Confirm signup: {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup

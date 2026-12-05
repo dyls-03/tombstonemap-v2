@@ -13,6 +13,7 @@ import { consumeRecoveryGrant, createRecoveryGrant, hasRecoveryGrant } from "../
 beforeEach(() => {
   vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io");
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test");
+  vi.stubEnv("REDIS_NAMESPACE", "");
 });
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
@@ -35,6 +36,23 @@ describe("email recovery capabilities", () => {
     mocks.get.mockResolvedValue("user-a");
     expect(await hasRecoveryGrant("user-a")).toBe(true);
     expect(await hasRecoveryGrant("user-b")).toBe(false);
+  });
+
+  it("does not read a test password-reset grant from the live namespace", async () => {
+    mocks.getCookie.mockReturnValue({ value: "same-browser-token" });
+    const grants = new Map<string, string>();
+    mocks.set.mockImplementation(async (key: string, user: string) => { grants.set(key, user); return "OK"; });
+    mocks.get.mockImplementation(async (key: string) => grants.get(key) ?? null);
+
+    vi.stubEnv("REDIS_NAMESPACE", "tombstonemap:test");
+    await createRecoveryGrant("user-a");
+    const token = mocks.setCookie.mock.lastCall![1];
+    mocks.getCookie.mockReturnValue({ value: token });
+    expect(await hasRecoveryGrant("user-a")).toBe(true);
+
+    vi.stubEnv("REDIS_NAMESPACE", "tombstonemap:production");
+    expect(await hasRecoveryGrant("user-a")).toBe(false);
+    expect(mocks.get.mock.lastCall![0]).toMatch(/^tombstonemap:production:recovery:/);
   });
 
   it("consumes the stored capability atomically, then deletes the cookie", async () => {
