@@ -57,6 +57,10 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 Spot data is served from Supabase PostgreSQL. See [Supabase setup and deployment](docs/supabase.md) for environment variables, access rules and editing instructions.
 
+## Accounts
+
+See [account setup and launch](docs/accounts.md) and [database rollout and backups](docs/accounts-database.md) before enabling registration. The new migration must be applied separately; administrator and staging mock accounts are provisioned explicitly. Registration is disabled by default.
+
 
 
 

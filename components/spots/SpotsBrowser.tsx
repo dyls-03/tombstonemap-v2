@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import FloatingNavbar from "@/components/layout/FloatingNavBar";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Spot } from "@/types/location";
+import SpotVisibility from "./SpotVisibility";
 
-export default function SpotsBrowser({ spots }: { spots: Spot[] }) {
+export default function SpotsBrowser({ spots, navbar }: { spots: Spot[]; navbar: ReactNode }) {
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("all");
   const [region, setRegion] = useState("all");
@@ -67,7 +67,7 @@ export default function SpotsBrowser({ spots }: { spots: Spot[] }) {
 
   return (
     <main className="min-h-screen bg-black px-6 pt-28 pb-16 text-white">
-      <FloatingNavbar />
+      {navbar}
 
       <section className="mx-auto max-w-5xl">
         <p className="text-sm uppercase tracking-[0.3em] text-cyan-300/70">
@@ -169,6 +169,7 @@ export default function SpotsBrowser({ spots }: { spots: Spot[] }) {
                       <p className="mt-1 text-sm text-white/50">
                         {spot.region}, {spot.country}
                       </p>
+                      <SpotVisibility spot={spot} />
                     </div>
 
                       <div className="flex flex-wrap justify-end gap-2">

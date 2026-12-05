@@ -11,4 +11,6 @@ export type Spot = {
     tags?: string[];
     notes?: string;
     accessNotes?: string;
+    visibility?: "public" | "members" | "private";
+    requiredTier?: number;
 };

@@ -4,6 +4,7 @@ const footerLinks = [
   { label: "About", href: "/about" },
   { label: "Contact", href: "/about/contact" },
   { label: "Privacy", href: "/about/privacy" },
+  { label: "Terms", href: "/about/terms" },
   { label: "Disclaimer", href: "/about/disclaimer" },
 ];
 

@@ -3,20 +3,34 @@ import "server-only";
 import { connection } from "next/server";
 import type { Spot } from "@/types/location";
 import { createSupabaseReadClient } from "./supabase/server";
+import { cookies } from "next/headers";
+import { createSupabaseAuthClient } from "./supabase/auth";
 
 const SPOT_COLUMNS =
   "id,slug,name,region,country,type,lat,lng,heights,tags,notes,access_notes";
 const PAGE_SIZE = 500;
 
-type SpotRow = Omit<Spot, "heights" | "tags" | "notes" | "accessNotes"> & {
+async function createSpotReadClient() {
+  // Anonymous traffic retains the existing public read path. Authenticated
+  // reads carry this request's identity so RLS decides private/member access.
+  const cookieStore = await cookies();
+  const authenticated = cookieStore.getAll().some(({ name }) => name.startsWith("sb-"));
+  return {
+    supabase: authenticated ? await createSupabaseAuthClient() : createSupabaseReadClient(),
+    columns: authenticated ? `${SPOT_COLUMNS},visibility,required_tier` : SPOT_COLUMNS,
+  };
+}
+
+type SpotRow = Omit<Spot, "heights" | "tags" | "notes" | "accessNotes" | "requiredTier"> & {
   heights: number[] | null;
   tags: string[] | null;
   notes: string | null;
   access_notes: string | null;
+  required_tier?: number;
 };
 
 function toSpot(row: SpotRow): Spot {
-  const { access_notes, heights, tags, notes, ...spot } = row;
+  const { access_notes, heights, tags, notes, required_tier, ...spot } = row;
 
   return {
     ...spot,
@@ -24,20 +38,21 @@ function toSpot(row: SpotRow): Spot {
     tags: tags ?? undefined,
     notes: notes ?? undefined,
     accessNotes: access_notes ?? undefined,
+    ...(required_tier === undefined ? {} : { requiredTier: required_tier }),
   };
 }
 
 export async function getPublishedSpots(): Promise<Spot[]> {
   // Fetch at request time so Dashboard edits appear after a page refresh.
   await connection();
-  const supabase = createSupabaseReadClient();
+  const { supabase, columns } = await createSpotReadClient();
   const spots: Spot[] = [];
 
   // Page explicitly so growth beyond the Data API's row limit loses no spots.
   for (let offset = 0; ; ) {
     const { data, error, count } = await supabase
       .from("spots")
-      .select(SPOT_COLUMNS, { count: "exact" })
+      .select(columns, { count: "exact" })
       .eq("status", "published")
       .order("sort_order")
       .order("id")
@@ -60,9 +75,10 @@ export async function getPublishedSpots(): Promise<Spot[]> {
 
 export async function getPublishedSpotBySlug(slug: string): Promise<Spot | null> {
   await connection();
-  const { data, error } = await createSupabaseReadClient()
+  const { supabase, columns } = await createSpotReadClient();
+  const { data, error } = await supabase
     .from("spots")
-    .select(SPOT_COLUMNS)
+    .select(columns)
     .eq("status", "published")
     .eq("slug", slug)
     .maybeSingle()

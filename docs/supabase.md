@@ -1,5 +1,9 @@
 # Supabase spot data
 
+> Accounts update: this document describes the original read-only deployment.
+> Follow [account setup](accounts.md) and [the new database rollout](accounts-database.md)
+> for Auth, moderated writes and visibility tiers. Do not rerun the original migration.
+
 The map, counter, spot browser and detail pages read `public.spots` through
 `lib/spots.ts`. The homepage shares one result between its map and counter.
 `data/locations.json` is retained as the original import snapshot and test fixture;

@@ -6,7 +6,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import { TYPE_COLOURS } from "@/lib/typeColours";
 import type { Spot } from "@/types/location";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { User } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
 
@@ -23,6 +23,7 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
 
   const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
+  const [locationMessage, setLocationMessage] = useState("");
   
   const mapRef = useRef<MapRef | null>(null);
 
@@ -34,8 +35,12 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
       !Number.isNaN(spot.lng)
   );
 
-  useEffect(() => {
-    if (!navigator.geolocation) return;
+  function findMyLocation() {
+    if (!navigator.geolocation) {
+      setLocationMessage("Location is unavailable in this browser.");
+      return;
+    }
+    setLocationMessage("Finding your location…");
   
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -43,6 +48,7 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
         const lng = position.coords.longitude;
   
         setUserLocation({ lat, lng });
+        setLocationMessage("");
   
         mapRef.current?.flyTo({
           center: [lng, lat],
@@ -50,8 +56,8 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
           duration: 3000,
         });
       },
-      (error) => {
-        console.warn("Could not get user location:", error);
+      () => {
+        setLocationMessage("Location unavailable. You can still explore the map.");
       },
       {
         enableHighAccuracy: true,
@@ -59,7 +65,7 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
         maximumAge: 60000,
       }
     );
-  }, []);
+  }
 
   return (
     <div className="absolute inset-0 z-0">
@@ -72,6 +78,7 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
           zoom: 5.5,
         }}
         mapStyle="mapbox://styles/mapbox/dark-v11"
+        performanceMetricsCollection={false}
         onClick={() => setSelectedSpot(null)}
       >
         {userLocation && (
@@ -145,6 +152,10 @@ export default function TombstoneMap({ spots }: { spots: Spot[] }) {
           />
         )}
       </Map>
+      <div className="absolute right-4 top-28 z-20 max-w-64 text-right">
+        <button type="button" onClick={findMyLocation} className="rounded-xl border border-white/20 bg-black/85 px-3 py-2 text-sm text-white">Find my location</button>
+        {locationMessage && <p role="status" className="mt-2 rounded-lg bg-black/85 p-2 text-xs text-white">{locationMessage}</p>}
+      </div>
       <div className="pointer-events-none absolute bottom-[max(3rem,calc(env(safe-area-inset-bottom)+1rem))] left-2 z-20 md:bottom-9">
         <div className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 backdrop-blur-md">
           <div className="font-mono text-xs tracking-wide text-white/70">

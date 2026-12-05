@@ -1,5 +1,9 @@
 # Supabase migration review — 22 October 2026
 
+> Historical review. The 5 December accounts branch adds Auth/RLS/moderation and
+> remediates the recorded dependency advisories. See [current verification](accounts-verification.md)
+> and [account rollout](accounts.md). Hosted account changes are not applied yet.
+
 ## Outcome
 
 The migration exposes no application write endpoint and uses a server-only,

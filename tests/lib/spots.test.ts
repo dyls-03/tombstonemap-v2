@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ connection: vi.fn().mockResolvedValue(undefined) }));
+const { requestCookies, authReadClient } = vi.hoisted(() => ({
+  requestCookies: vi.fn(() => [] as { name: string; value: string }[]),
+  authReadClient: vi.fn(),
+}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: requestCookies }) }));
+vi.mock("../../lib/supabase/auth", () => ({ createSupabaseAuthClient: authReadClient }));
 
 import { getPublishedSpotBySlug, getPublishedSpots } from "../../lib/spots";
 
@@ -42,12 +48,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  requestCookies.mockReset().mockReturnValue([]);
+  authReadClient.mockReset();
   fetchMock.mockReset();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 describe("published spot reads", () => {
+  it("uses the current request's authenticated client for member and private access", async () => {
+    requestCookies.mockReturnValue([{ name: "sb-test-auth-token", value: "opaque" }]);
+    const scoped = {
+      from: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockReturnThis(),
+      overrideTypes: vi.fn().mockResolvedValue({ data: { ...row, visibility: "members", required_tier: 2 }, error: null }),
+    };
+    authReadClient.mockResolvedValue(scoped);
+    expect(await getPublishedSpotBySlug(row.slug)).toMatchObject({ id: row.id, visibility: "members", requiredTier: 2 });
+    expect(authReadClient).toHaveBeenCalledOnce();
+    expect(scoped.eq).toHaveBeenCalledWith("status", "published");
+    expect(scoped.select).toHaveBeenCalledWith(expect.stringContaining("visibility,required_tier"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not use the authenticated client for anonymous visitors", async () => {
+    requestCookies.mockReturnValue([{ name: "unrelated", value: "opaque" }]);
+    fetchMock.mockResolvedValueOnce(response([]));
+    await getPublishedSpots();
+    expect(authReadClient).not.toHaveBeenCalled();
+  });
   it("preserves coordinates, stored URLs, arrays and text while adapting access notes", async () => {
     fetchMock.mockResolvedValueOnce(response([row]));
 

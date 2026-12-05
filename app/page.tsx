@@ -4,7 +4,6 @@ import SpotCounterPill from "@/components/layout/SpotCounterPill";
 import SupportPill from "@/components/layout/SupportPill";
 import WelcomePopup from "@/components/layout/WelcomePopup";
 import MapClient from "@/components/map/MapClient";
-import { SpeedInsights } from '@vercel/speed-insights/next';
 import { getPublishedSpots } from "@/lib/spots";
 
 export default async function Home() {
@@ -16,7 +15,6 @@ export default async function Home() {
       <SpotCounterPill spots={spots}/>
       <MapClient spots={spots}/>
       <WelcomePopup/>
-      <SpeedInsights />
       <LiveViewerPill/>
       <SupportPill/>
     </main>

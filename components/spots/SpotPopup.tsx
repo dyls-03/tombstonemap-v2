@@ -3,6 +3,7 @@
 import { Popup } from "react-map-gl/mapbox";
 import { TYPE_COLOURS } from "@/lib/typeColours";
 import type { Spot } from "@/types/location";
+import SpotVisibility from "./SpotVisibility";
 
 type Props = {
   spot: Spot;
@@ -50,6 +51,7 @@ export default function SpotPopup({ spot, onClose }: Props) {
                 </button>
             </div>
 
+            <SpotVisibility spot={spot} />
             <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-xl border border-white/10 bg-white/5 p-2">
                 <p className="text-white/35">Latitude</p>
@@ -115,6 +117,7 @@ export default function SpotPopup({ spot, onClose }: Props) {
             >
             Open in Maps
             </a>
+            {spot.visibility && spot.visibility !== "public" && <p className="mt-2 text-xs text-white/50">Opening Maps shares this spot&apos;s coordinates with Google.</p>}
 
         </div>
     </Popup>

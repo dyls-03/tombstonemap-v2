@@ -2,6 +2,7 @@ import FloatingNavbar from "@/components/layout/FloatingNavBar";
 import { getPublishedSpotBySlug } from "@/lib/spots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import SpotVisibility from "@/components/spots/SpotVisibility";
 
 type PageProps = {
     params: Promise<{
@@ -38,6 +39,7 @@ export default async function SpotDetailPage({ params }: PageProps) {
               </p>
 
               <h1 className="mt-3 text-4xl font-bold">{spot.name}</h1>
+              <SpotVisibility spot={spot} />
 
               <p className="mt-3 text-white/50">
                 {spot.region}, {spot.country}
