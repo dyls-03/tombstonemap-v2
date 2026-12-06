@@ -1,3 +1,5 @@
+import { canonicalCountry } from "../../lib/countries";
+
 export const SPOT_TYPES = ["cliff", "board", "bridge", "platform", "swing", "tree", "roof"] as const;
 export const SPOT_VISIBILITIES = ["public", "members", "private"] as const;
 
@@ -23,14 +25,15 @@ export function parseSpotSubmission(formData: FormData): ValidationResult {
   const text = (key: string) => typeof formData.get(key) === "string" ? (formData.get(key) as string).trim() : "";
   const name = text("name");
   const region = text("region");
-  const country = text("country");
+  const country = canonicalCountry(text("country"));
   const type = text("type");
   const visibility = text("visibility");
   const notes = text("notes");
   const accessNotes = text("access_notes");
-  if (!name || name.length > 120 || !region || region.length > 100 || !country || country.length > 100) {
-    return { error: "Enter a spot name (up to 120 characters), region and country (up to 100 characters each)." };
+  if (!name || name.length > 120 || !region || region.length > 100) {
+    return { error: "Enter a spot name (up to 120 characters) and region (up to 100 characters)." };
   }
+  if (!country) return { error: "Choose a country from the list." };
   if (!SPOT_TYPES.includes(type as SpotSubmission["type"]) || !SPOT_VISIBILITIES.includes(visibility as SpotSubmission["visibility"])) {
     return { error: "Choose a valid spot type and visibility." };
   }

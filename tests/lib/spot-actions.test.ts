@@ -49,6 +49,13 @@ describe("spot mutation authorization", () => {
     expect(payload).not.toHaveProperty("created_by");
     expect(payload).not.toHaveProperty("status");
     expect(payload).not.toHaveProperty("points");
+    expect(payload.country).toBe("United Kingdom");
+  });
+
+  it.each([submitSpot, updateAdminSpot])("rejects arbitrary countries before a submission or edit reaches the database", async (action) => {
+    const state = await action({ error: null }, form({ ...validSpot, spot_id: spotId, country: "Engalnd" }));
+    expect(state.error).toBe("Choose a country from the list.");
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("rejects unsupported moderation decisions before any database request", async () => {

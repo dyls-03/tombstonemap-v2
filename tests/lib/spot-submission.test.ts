@@ -8,6 +8,18 @@ function validForm() {
 }
 
 describe("spot submission validation", () => {
+  it.each(["", "Atlantis", "Engalnd", "<script>"])("rejects an unrecognised country %s", (value) => {
+    const form = validForm();
+    form.set("country", value);
+    expect(parseSpotSubmission(form).error).toBe("Choose a country from the list.");
+  });
+
+  it.each([[" england ", "England"], ["USA", "United States"], ["UK", "United Kingdom"], ["Türkiye", "Turkey"], ["curacao", "Curaçao"]])("saves %s with the canonical country name %s", (input, expected) => {
+    const form = validForm();
+    form.set("country", input);
+    expect(parseSpotSubmission(form).data?.country).toBe(expected);
+  });
+
   it("keeps coordinates and optional fields while accepting zero coordinates", () => {
     const form = validForm();
     form.set("lat", "0");

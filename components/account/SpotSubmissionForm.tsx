@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { submitSpot } from "@/app/spots/new/actions";
 import { SPOT_TYPES, type SpotSubmission } from "./spot-validation";
+import CountryPicker from "./CountryPicker";
 
 const inputClass = "mt-2 block w-full rounded-xl border border-white/20 bg-black px-4 py-3 text-white outline-none focus:border-cyan-300";
 
@@ -11,7 +12,7 @@ export default function SpotSubmissionForm({ initialSpot, saveAction = submitSpo
   const [visibility, setVisibility] = useState<string>(initialSpot?.visibility ?? "private");
 
   return (
-    <form action={action} className="mt-8 space-y-6">
+    <form action={action} autoComplete="off" className="mt-8 space-y-6">
       {initialSpot && <input type="hidden" name="spot_id" value={initialSpot.id} />}
       <fieldset disabled={pending} className="space-y-6 disabled:opacity-60">
         <legend className="sr-only">Spot details</legend>
@@ -22,9 +23,7 @@ export default function SpotSubmissionForm({ initialSpot, saveAction = submitSpo
           <label className="block text-sm text-white/80">Region
             <input name="region" defaultValue={initialSpot?.region} required maxLength={100} className={inputClass} autoComplete="off" />
           </label>
-          <label className="block text-sm text-white/80">Country
-            <input name="country" defaultValue={initialSpot?.country} required maxLength={100} className={inputClass} autoComplete="country-name" />
-          </label>
+          <CountryPicker defaultValue={initialSpot?.country} disabled={pending} />
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <label className="block text-sm text-white/80">Latitude
