@@ -1,4 +1,29 @@
-# Account implementation verification — 5 December 2026
+# Account implementation verification
+
+## Production-readiness review — 6 December 2026
+
+The current branch passes 117 tests in 12 files, TypeScript checking and a
+production build with Next.js 16.5.0. ESLint reports no errors and the six existing
+LogoLoop warnings. `npm audit --omit=dev` reports zero known vulnerabilities in
+the production dependency tree at the time of this review.
+
+Read-only review found no concrete account privilege-escalation or private-spot
+access bypass in the inspected implementation. This is not a penetration test,
+a guarantee of security, or legal certification. The latest country autofill
+workaround has not been confirmed against a Chrome profile with saved addresses.
+
+No production database, provider settings or accounts were changed. A verified
+external backup restore, production-shaped migration rehearsal, hosted Auth/RLS
+checks and completed privacy disclosures remain release gates. In particular,
+the privacy notice still needs actual email provider, transfer and retention
+details. Country validation in the website can be bypassed by calling the
+submission RPC directly; administrators must correct noncanonical countries
+before approving shared submissions until database validation is added.
+
+Use [the single production launch guide](accounts.md) in order. Do not merge into
+an automatically deployed main branch before preparing production.
+
+## Earlier implementation verification — 5 December 2026
 
 Repository changes only: no commits, hosted database changes or real accounts
 were created. Registration is disabled unless deliberately configured. See

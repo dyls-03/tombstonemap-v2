@@ -1,164 +1,399 @@
-# Accounts: setup and launch
+# Production launch guide: accounts
 
-This branch implements accounts but does not modify the hosted database, create
-real users, or commit changes. Read [the database rollout](accounts-database.md)
-for backup, migration, administrator provisioning and staging mock accounts.
+Reviewed 6 December 2026. Follow this guide in order. It is the main setup guide;
+the other account documents are technical references, not extra migrations.
 
-## Configuration
+**Current decision: ready for a staging rehearsal; not yet cleared for public
+production signup.** The branch passes 117 tests, TypeScript and the production
+build. Lint has no errors and six existing LogoLoop warnings. The production
+dependency audit reports no known vulnerabilities. These checks do not verify
+your production Supabase settings, backups, email or legal obligations.
 
-Copy the names in `.env.example` into ignored `.env.local` and the appropriate
-Vercel environment. Keep the existing Supabase publishable key and Mapbox token.
-The application never needs a Supabase secret/service-role key.
+No production changes or commits were made during this review. There is no
+guarantee of zero defects, breaches or liability. The privacy/terms pages still
+need the actual operational details and appropriate legal review before launch.
 
-- `APP_URL`: the exact application origin, HTTPS in production; localhost HTTP is
-  allowed for development. No path, query string or wildcard. Email callbacks
-  always use this configured origin instead of an incoming Host header.
-- `LEGAL_CONTROLLER_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_CONTACT_ADDRESS`: the
-  actual operator and working privacy/support contact. Publish the real identity;
-  do not substitute a project name if that hides who is responsible.
-- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`: distributed account-action
-  limits and single-use password recovery. Production auth actions fail closed
-  on a missing/unavailable store. Password recovery requires Redis even locally.
-- `REDIS_NAMESPACE`: use `tombstonemap:test` locally and in the protected preview
-  to reuse one Redis database without sharing temporary viewer counts, login
-  limits or recovery records with the live site. Existing deployments can leave
-  it unset to retain their legacy keys; a future live namespace can be
-  `tombstonemap:production`. Namespaces separate keys, not permissions or quotas:
-  the Redis credential still has its existing database access, and usage is shared.
-- `ACCOUNTS_SIGNUP_ENABLED`: leave `false` until the steps below are complete.
-  `true` opens the application form only when the origin/name/email are valid.
+## 1. Keep production and testing separate
 
-The existing map keeps its public read path for unsigned visitors. Sessions are
-request-specific, HttpOnly, SameSite=Lax and Secure in production. Pages and data
-requests are not publicly cached. Do not add CDN caching to personalised HTML,
-React Server Component responses, callbacks or account API routes.
+- **Production** is your original Supabase project containing the real spots.
+  Keep it. Do not replace it with the new empty testing project.
+- **Testing** is the new Supabase project you already configured. Leave local
+  `.env.local` and Vercel Preview connected to testing.
+- Use Vercel deployment protection for the test preview. It must have its own
+  `APP_URL` and exact callback in the testing project's allowlist.
+- Do not copy mock accounts, their credentials or their staging secret key into
+  production. The deployed website only needs a publishable Supabase key.
+- Keep production signup closed in **both** places: Supabase Authentication's
+  **Allow new users to sign up** setting off, and Vercel Production
+  `ACCOUNTS_SIGNUP_ENABLED=false`. The website flag alone cannot block direct
+  Supabase Auth API registration. Closing signup does not disable existing users.
 
-## Supabase Auth and email
+If merging `main` triggers a Vercel production deployment, complete steps 2–6
+before merging. Do not assume that changing `.env.local` changes Vercel.
 
-1. Use a separate staging Supabase project. One Redis database can serve staging
-   and production using different `REDIS_NAMESPACE` values as described above.
-   Set **Allow new
-   users to sign up** off until ready. The application signup flag cannot prevent
-   a caller from reaching Supabase Auth directly.
-2. Enable email/password authentication and **Confirm email**. Without provider
-   email confirmation, an account can be confirmed without proving email control;
-   the app cannot substitute for this setting.
-3. Set Site URL to `APP_URL` and allow only exact trusted callback URLs, including
-   `APP_URL/auth/callback` and the password-recovery callback with its configured
-   next marker. Avoid production-wide wildcard redirects. Add localhost only to
-   the development/staging project. Preview URLs need their own deliberate setup.
-4. Configure a production SMTP sender with a domain you control and verify SPF,
-   DKIM and DMARC. Test confirmation and recovery delivery. The default Supabase
-   email service is unsuitable as a general production delivery service.
-5. The callback supports both the default confirmation/reset templates using
-   PKCE `code` and optional custom token-hash templates. For initial tests, leave
-   the templates unchanged and open the email link in the same browser/profile
-   where the request started. Editing templates is not a prerequisite. Set up
-   custom SMTP before customizing templates when the dashboard requires it.
-   Optional token-hash links are:
+## 2. Back up production before running SQL
 
-   ```text
-   Confirm signup: {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup
-   Password reset: {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery
-   ```
+Yes, take a backup. A duplicated spots table is only a short-term rollback aid;
+it is not a complete, independently recoverable database backup.
 
-   Prefer these token-hash templates for email links that need to work on another
-   device. PKCE exchange requires the originating browser's verifier cookie.
-   Recovery is identified from the verified OTP type or SDK-validated persisted
-   PKCE type, never a user-supplied redirect marker.
-6. Set the provider password minimum to at least 12 characters, consider available
-   leaked-password protection, review Auth session lifetimes and provider rate
-   limits. The app allows 10 attempts per identifier/action per 15 minutes. Its
-   counters are not an IP-wide bot defense. Review platform abuse controls and
-   monitor spray attacks. Enabling provider CAPTCHA requires a compatible widget
-   and captcha-token flow first; this branch does not implement one.
-7. Enable TOTP MFA in Supabase. Administrator reads and writes require both a
-   trusted database role and an AAL2 session. The first administrator signs in,
-   is promoted by verified UUID using owner-run SQL, then reauthenticates and
-   enrolls an authenticator at `/auth/mfa`. No secret key goes into the website.
-   Keep Dashboard access behind MFA and document owner-assisted MFA recovery.
+Supabase's Free plan has no automatic database backups. Use a manual export or
+an available paid-plan backup, and test restoration before proceeding.
+[Supabase backup availability](https://supabase.com/kb/faqs/platform/free-plan-backups).
 
-Reference: [Supabase SSR](https://supabase.com/docs/guides/auth/server-side/creating-a-client),
-[password security](https://supabase.com/docs/guides/auth/password-security),
-[rate limits](https://supabase.com/docs/guides/auth/rate-limits),
-[TOTP](https://supabase.com/docs/guides/auth/auth-mfa/totp).
+For a manual Windows backup:
 
-## Acceptance checks in staging
+1. Start Docker Desktop. Use the current Supabase CLI through `npx` (Node 22 is
+   already required by this repository).
+2. In the **production** Supabase Dashboard, click **Connect**. Copy the database
+   connection URI with its database password; this is not the publishable key.
+   Use the Session pooler on port 5432 if the direct connection is unreachable.
+3. Open a separate PowerShell terminal on a device with encrypted storage. The
+   following commands create exports outside this Git repository. Enter the URI at the hidden prompt, not in chat
+   or a committed file. URL-encode special characters in its password.
 
-Run `npm run test:run`, `npm run lint`, `npx tsc --noEmit`, and `npm run build`.
-Run the rollback-only database checks from the database rollout guide. Use actual
-Auth-created users and browsers to verify provider behavior as well:
+```powershell
+$backupDirectory = Join-Path $env:USERPROFILE ("TombstoneMap-Backups\before-accounts-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+New-Item -ItemType Directory -Path $backupDirectory -ErrorAction Stop | Out-Null
+Set-Location -LiteralPath $backupDirectory
+$backupConnection = Read-Host "PRODUCTION database connection URI" -AsSecureString
+$env:TOMBSTONE_BACKUP_DB_URL = [System.Net.NetworkCredential]::new("", $backupConnection).Password
 
-1. Compare all existing spot UUIDs, slugs, coordinates, text, order and published
-   count with the protected snapshot. Test the existing guide spot links and 404s.
-2. Confirm unsigned visitors see only public published spots, including via the
-   Data API directly. Test each member tier and another user's private/pending
-   spots using direct API requests, not just hidden buttons.
-3. Test registration, confirmation, wrong password, sign-out, refresh, recovery
-   on another device, recovery replay and expired recovery links. Verify no
-   sensitive data appears in URL analytics, logs, browser local storage or caches.
-4. Test admin password-only access is denied, MFA is required, and direct RPCs
-   cannot change roles, ownership, points or publication status as a member.
-5. Submit private/shared spots, test simultaneous nearby duplicates, approval,
-   rejection and point reversals. Check member coordinates do not appear in
-   unsigned HTML or client payloads. Submission duplicate checks must only flag
-   spots the submitter can already access; hidden duplicates are held pending
-   for administrator review and are checked before publication.
-6. Export and delete a disposable account after a fresh password confirmation.
-   Check its private/unpublished spots and sessions disappear, published shared
-   contributions lose attribution/notes, and deleted/revoked sessions cannot
-   access protected data using an old unexpired JWT.
-7. Reject analytics and inspect network traffic: no analytics or advertising
-   scripts should load. Allow analytics, revoke it, and verify account/detail
-   URLs and query parameters are excluded. Location permission should only be
-   requested after pressing “Find my location”.
+try {
+  npx supabase@latest db dump --remote="$env:TOMBSTONE_BACKUP_DB_URL" -f roles.sql --role-only
+  if ($LASTEXITCODE -ne 0) { throw "Roles backup failed; stop here." }
+  npx supabase@latest db dump --remote="$env:TOMBSTONE_BACKUP_DB_URL" -f schema.sql
+  if ($LASTEXITCODE -ne 0) { throw "Schema backup failed; stop here." }
+  npx supabase@latest db dump --remote="$env:TOMBSTONE_BACKUP_DB_URL" -f data.sql --use-copy --data-only -x "storage.buckets_vectors" -x "storage.vector_indexes"
+  if ($LASTEXITCODE -ne 0) { throw "Data backup failed; stop here." }
+} finally {
+  Remove-Item Env:TOMBSTONE_BACKUP_DB_URL -ErrorAction SilentlyContinue
+  Remove-Variable backupConnection -ErrorAction SilentlyContinue
+}
+Get-Item roles.sql, schema.sql, data.sql | Select-Object Name, Length
+```
 
-Only then enable provider signup, set `ACCOUNTS_SIGNUP_ENABLED=true`, and redeploy.
-The protected SQL snapshot is created when the migration runs; it has not already
-been created in the hosted project. A table copy is not a disaster-recovery backup.
+At any CLI confirmation, check that the referenced project is the intended
+production project and the action is a dump/export. Check every command succeeded.
+A schema-only export or a spots CSV alone is
+insufficient. Keep all exports encrypted and access restricted, with a second
+protected copy outside the Supabase project. Record Auth/SMTP/redirect settings
+separately; database exports do not configure those. Storage files, if any,
+need a separate copy.
 
-## Privacy and operations before launch
+These commands follow the current CLI. If your installed CLI rejects a flag,
+stop and check its help rather than substituting a migration/reset command.
+Use [Supabase's backup/restore procedure](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
+to verify restoration to an isolated target, never production. After accounts
+are installed, recovery must also recreate the custom `auth.users` profile
+trigger from the migrations; managed-schema customizations need separate care.
 
-The privacy/terms pages are implementation drafts, not a legal opinion or a
-guarantee against lawsuits. Review them for the actual operator, countries
-served, age/access policy, outdoor activity risks and commercial model with a
-qualified adviser. In particular, publish actual processor regions, international
-transfer safeguards, email provider and retention periods before collecting real
-accounts. Complete a record of processing and legitimate-interests assessment;
-assess whether a DPIA, children's-code work, ICO fee/registration, representative
-or other obligations apply to this service. An 18+ checkbox is not age verification
-and does not automatically take a child-accessible service outside those rules.
+## 3. Rehearse with real spot data in isolation
 
-Advertising has been removed from automatic loading. Do not restore advertising
-until there is an appropriate consent integration and the notices reflect the
-actual ad vendors and purposes. The analytics preference defaults off; optional
-analytics is independent of accepting account terms. Account, authentication,
-admin, submission and spot-detail paths are filtered, and public event query
-strings/fragments are removed. Mapbox remains an operational third party; inspect
-its actual requests, terms and privacy settings before launch.
+Your empty, already-migrated testing project is useful for account testing, but
+does not prove that upgrading the real database preserves all existing spots.
 
-Maintain working support/privacy reporting. Handle rights requests beyond the
-self-service export, residual personal information in retained geographic names,
-provider logs/backups, and corrections to contribution tiers. Account deletion
-does not guarantee that free-form geographic content is anonymous. Record
-deletions so restore procedures reapply them, and inform relevant recipients
-where required. Protect exports as personal data, with limited access and a
-documented retention schedule. Remove the migration snapshot within 30 days and
-set a justified moderation/security-log retention policy (90 days is a proposed
-starting point, not an automated promise).
+Restore the pre-accounts backup into a **fresh isolated rehearsal database**,
+then apply the new accounts migration there. If your free-project allowance is
+full, a separate local Supabase stack using Docker is an alternative; another
+paid project is not inherently required. Do not restore over your existing
+testing schema or delete it just to rerun the migration. Keep outbound email
+disabled/captured and protect any copied real personal data. Check for copied
+webhooks/scheduled jobs that could contact live services. A local restore must
+use compatible database/Auth versions; do not drop managed schemas or ignore
+restore errors to force a match. If you cannot yet verify an isolated restore,
+stop before step 6 rather than treating an empty-database test as equivalent.
 
-For a suspected incident: restrict affected access, preserve necessary evidence
-without copying credentials, identify data/people affected and record the risk
-assessment. Notify the ICO without undue delay and within 72 hours when required;
-inform affected people without undue delay when there is a high risk. Keep a
-record even if reporting is not required, rotate compromised credentials, and
-verify the fix. A breach does not automatically mean a fine, but neither backups
-nor disclaimers remove statutory duties or liability.
+In the rehearsal database:
 
-Primary guidance reviewed on 5 December 2026:
-[privacy information](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/),
-[erasure and backups](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/individual-rights/right-to-erasure/),
-[breach reporting](https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/),
-[cookies and similar technologies](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guide-to-pecr/cookies-and-similar-technologies/).
-The ICO notes that some guidance is under review after the Data (Use and Access)
-Act; recheck the applicable guidance as part of legal review.
+1. Apply `supabase/migrations/20261205000000_accounts_and_access.sql` once.
+2. Run the comparison SQL in step 6; expect unchanged original spot data.
+3. Run `supabase/tests/accounts-access.sql` as the database owner. It uses a
+   rolled-back transaction. If an assertion fails, run `ROLLBACK;` and investigate.
+4. Run the browser checks in step 8 against the hosted testing project too.
+   Local SQL tests cannot validate real hosted email, JWTs or MFA behavior.
+
+Do not run the synthetic SQL tests or `scripts/seed-test-accounts.mjs` on
+production. The detailed [database reference](accounts-database.md) explains
+staging mock accounts if you need to recreate them.
+
+## 4. Prepare Vercel Production environment variables
+
+Open **Vercel → your project → Settings → Environment Variables**. Select
+**Production** for the values below. Keep Preview on the testing values.
+Use Node.js 22.x. Environment changes take effect on a new deployment.
+
+| Variable | Production value |
+| --- | --- |
+| `SUPABASE_URL` | Original live Supabase project URL, not the empty test project |
+| `SUPABASE_PUBLISHABLE_KEY` | Matching live `sb_publishable_...` key |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | Retain the working map token; allow the live domain |
+| `APP_URL` | Exact live HTTPS origin, e.g. `https://your-live-domain.example`; replace the example, no path/query |
+| `ACCOUNTS_SIGNUP_ENABLED` | `false` during setup and verification |
+| `LEGAL_CONTROLLER_NAME` | Actual responsible person or legal entity |
+| `LEGAL_CONTACT_EMAIL` | `tombstonemap@gmail.com`, if monitored |
+| `LEGAL_CONTACT_ADDRESS` | Appropriate real contact address, as advised for your operation |
+| `UPSTASH_REDIS_REST_URL` | Existing working Upstash REST URL |
+| `UPSTASH_REDIS_REST_TOKEN` | Matching existing REST token |
+| `REDIS_NAMESPACE` | `tombstonemap:production`, or leave unset to preserve existing legacy live keys |
+
+You can reuse your one Redis database. Keep local and Preview on
+`REDIS_NAMESPACE=tombstonemap:test`. Do not delete/recreate the database or its
+keys for this rollout. Namespaces separate temporary keys; they share credentials
+and the free-plan quota. Selecting a new live namespace resets temporary viewer
+counts/limits/recovery grants, so choose it before launch and keep it stable.
+
+Redis is required: production sign-in and other Auth actions fail closed when
+the rate-limit store is unavailable; password recovery also requires it.
+Monitor availability/quota. Do not put `SUPABASE_SECRET_KEY`, service-role keys,
+database passwords or seed-script variables in the deployed website.
+
+## 5. Configure production Supabase Auth and email
+
+These settings belong to the **original production project**, not your test
+project. Under **Authentication**, use the following pages/settings (dashboard
+wording may vary):
+
+1. **Sign In / Providers → Email**: enable email/password and **Confirm email**;
+   set minimum password length to at least 12. Review provider rate limits,
+   session lifetimes and any available leaked-password protection. Keep new
+   signup off until step 9. Do not enable provider CAPTCHA yet: the current app
+   does not implement its widget/token flow.
+2. **URL Configuration**: Site URL is the same live HTTPS origin as `APP_URL`.
+   In **Redirect URLs**, add the exact `https://YOUR-LIVE-HOST/auth/callback`
+   with your host substituted. Signup and password reset both use this path;
+   no extra recovery `next` marker is required. Keep localhost in testing only;
+   do not allow arbitrary preview wildcards in production.
+   [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls).
+3. **Email → SMTP Settings**: configure your transactional sender/provider and
+   test confirmation and password reset delivery. The default Supabase sender
+   is not intended for public production use.
+   [Supabase SMTP requirements](https://supabase.com/docs/guides/auth/auth-smtp).
+4. **Multi-Factor Authentication**: enable TOTP/authenticator enrollment. Enable
+   MFA on your Supabase, Vercel, email and other owner accounts too, and retain
+   their recovery codes securely.
+
+Your new Gmail mailbox is suitable as a monitored support/privacy contact and
+can be used for testing. It is separate from the SMTP sender configuration.
+Before opening public signup, use a reliable production transactional sender,
+preferably an address on a domain you control, with SPF/DKIM/DMARC configured.
+Never use your normal Gmail password as a website environment variable.
+
+You may leave the default email templates unchanged for same-browser testing.
+Default PKCE links need the browser/profile that initiated the request. For links
+that must work on another device, configure and test token-hash templates:
+
+```text
+Confirm signup: {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup
+Password reset: {{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery
+```
+
+Test the actual templates and SMTP settings you will deploy. Turn off email
+provider link tracking if it rewrites/breaks these authentication links.
+
+## 6. Apply the production database upgrade before deployment
+
+Pause manual spot edits for a quiet maintenance window. The migration uses a
+transaction and an exclusive spot-table lock, so reads may wait while it runs.
+
+In **production Supabase → SQL Editor → New query**, first run this read-only
+preflight and record the results:
+
+```sql
+select
+  to_regclass('public.spots') as spots_table,
+  to_regclass('public.profiles') as profiles_table,
+  to_regclass('private.spots_before_accounts_20261205') as account_snapshot;
+
+select count(*) as total_spots,
+       count(*) filter (where status = 'published') as published_spots
+from public.spots;
+
+select policyname, roles, cmd, permissive, qual
+from pg_policies
+where schemaname = 'public' and tablename = 'spots';
+```
+
+For the original database, expect `spots_table=spots`, the other two entries
+null, and the existing single SELECT policy **Published spots are publicly
+readable**. If profiles/snapshot already exist or policies differ, stop and
+inspect: this migration is not rerunnable. Do not delete tables or policies
+to force it through.
+
+Open **only**
+[`supabase/migrations/20261205000000_accounts_and_access.sql`](../supabase/migrations/20261205000000_accounts_and_access.sql),
+copy the whole file into a new owner SQL query and run it once after the backup.
+Do not rerun `20261021000000_create_spots.sql`: that was for a new database.
+Do not run the test-account seed or synthetic access tests in production.
+Git merge/Vercel deployment does not apply this SQL for you.
+
+It creates profiles, access rules, privileged account functions and an owner-only
+spot snapshot. Existing spots remain public. It is designed to preserve IDs,
+slugs, coordinates, text, ownership, ordering, status and timestamps. A policy
+mismatch aborts rather than silently weakening access. On any error, stop;
+use `ROLLBACK;` if the session is still in a failed transaction and investigate.
+
+Immediately after success, before anyone edits spots, run:
+
+```sql
+select
+  (select count(*) from private.spots_before_accounts_20261205) as before_count,
+  (select count(*) from public.spots) as after_count;
+
+select count(*) as changed_original_rows
+from public.spots s
+full join private.spots_before_accounts_20261205 b using (id)
+where (to_jsonb(s) - array['visibility', 'required_tier'])
+  is distinct from to_jsonb(b);
+
+select count(*) as unexpectedly_nonpublic
+from public.spots
+where visibility <> 'public' or required_tier <> 1;
+```
+
+Expect equal counts, `changed_original_rows=0`, `unexpectedly_nonpublic=0`.
+Use the live count you recorded, not a hardcoded test-fixture count. Check the
+existing live map/list and known spot/guide links while the old app still runs.
+The current main app's public column selection is compatible with this DB-first
+upgrade. Stop the rollout if any comparison or public read fails.
+
+## 7. Deploy with signup closed and provision your administrator
+
+After steps 2–6 pass, merge/deploy the branch using the prepared Production
+environment. Keep both signup switches off. This guide does not commit or merge
+anything for you.
+
+To bootstrap your account while signup is closed, use **production Supabase →
+Authentication → Users → Add user / Create new user** with an email address you
+control and a strong unique password. Dashboard-created users may be confirmed
+administratively; only do this for your own verified mailbox. Do not insert
+`auth.users` manually. This does not test email-confirmation delivery.
+
+Copy the account's **production Auth UUID**. Inspect it in SQL Editor first,
+then promote only that confirmed UUID:
+
+```sql
+select id, email, email_confirmed_at
+from auth.users
+where id = 'REPLACE_WITH_YOUR_PRODUCTION_AUTH_UUID'::uuid;
+
+update public.profiles p
+set role = 'admin', updated_at = now()
+from auth.users u
+where p.id = u.id
+  and u.id = 'REPLACE_WITH_YOUR_PRODUCTION_AUTH_UUID'::uuid
+  and u.email_confirmed_at is not null
+returning p.id, p.role;
+```
+
+Confirm exactly your intended account is returned. Sign into the live website,
+accept the account terms in `/account/settings`, then enroll and verify your
+authenticator at `/auth/mfa`. Check `/admin` and `/admin/users`. Administrator
+access requires both the database role and an MFA-verified session; password
+alone must not unlock it. Keep a documented owner-assisted MFA recovery process.
+Staging mock accounts are not production administrators.
+
+## 8. Complete the release checks and privacy work
+
+Run these locally on the final code, using the testing environment:
+
+```text
+npm run test:run
+npm run lint
+npx tsc --noEmit
+npm run build
+npm audit --omit=dev
+```
+
+These passed in this review (six existing lint warnings). Current PR CI only
+runs unit tests, so a green PR alone is insufficient.
+
+Complete the following in hosted staging with real Auth-created users, and
+repeat a controlled live smoke test using accounts you own. Do not publish fake
+public spots in production; test destructive cases on disposable staging data.
+
+- Register, receive confirmation, confirm, sign in, refresh, sign out, change
+  password, reset password, and reject expired/reused reset links. Test another
+  device if your email setup promises that behavior.
+- Verify anonymous reads, all three member tiers, owner-private and another
+  user's private/pending data using the Data API as well as the UI. Ordinary
+  users must not change roles, points, ownership or publication directly.
+- Verify password-only admin access fails and completing TOTP unlocks it.
+- Submit private/shared spots, test simultaneous duplicates and moderation;
+  points only increase after approval and reverse when contributions are removed.
+- Export/delete a disposable account; check private/unpublished records vanish,
+  shared attribution/notes are removed, and old logged-out/deleted sessions cannot
+  read protected data using an unexpired JWT. The live session checks must be
+  verified against real Supabase, not only the local SQL fixtures.
+- Reject analytics and inspect browser Network requests; optional analytics/ad
+  scripts must not load. Check acceptance/withdrawal, and that no tokens, private
+  coordinates or account URL parameters enter analytics or public caches.
+- Confirm the original public spot count, map, country filtering and known
+  links still work. Use a fresh browser with no signed-in session too.
+
+**Known country-validation limit:** the website enforces the picker, but a
+direct authenticated `submit_spot` RPC can still send arbitrary country text.
+This does not bypass shared-spot approval. Until database enforcement is added,
+check and correct the country through **Edit spot** before approving every shared
+submission. Do not claim the picker alone protects database integrity.
+
+**Privacy/legal gate:** the current [privacy text](../app/about/privacy/page.tsx)
+is a draft; provider/retention wording needs an edit to that page, not a Supabase
+setting. Before collecting
+real accounts, publish the actual controller, email processor and service
+providers; applicable locations/transfer safeguards; justified log, moderation,
+account and backup retention periods; and how rights/deletion requests are
+handled. Filling the contact email alone does not complete this work.
+[ICO privacy-information requirements](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/).
+
+Document processor contracts/transfer arrangements, lawful bases and legitimate
+interests, rights-request handling and incident response. Assess DPIA, ICO fee,
+children's-code and UK/EU audience obligations for your actual service. The 18+
+checkbox is not age verification. Obtain appropriate review of privacy, account
+terms and cliff-jumping/access/safety risks; neither the code nor a disclaimer
+can eliminate statutory duties or liability.
+[ICO fee assessment](https://ico.org.uk/for-organisations/data-protection-fee/data-protection-fee-self-assessment/),
+[children's-code scope](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/childrens-information/childrens-code-guidance-and-resources/age-appropriate-design-a-code-of-practice-for-online-services/services-covered-by-this-code/).
+
+## 9. Open registration only after the checks pass
+
+Enable **Allow new users to sign up** in production Supabase. Set Vercel
+Production `ACCOUNTS_SIGNUP_ENABLED=true` and redeploy. Immediately verify a real
+registration/confirmation using your own disposable address, and watch app/Auth
+errors, moderation and Redis/email quotas. If verification fails, close both
+signup switches and investigate. Ordinary sign-in should continue independently.
+
+Do not add CDN caching to personalized HTML/RSC responses, account APIs or Auth
+callbacks. Advertising remains disabled; restoring it requires appropriate
+consent handling and notice updates.
+
+## 10. Recovery and maintenance
+
+If the new app fails after deployment, restore the previous working Vercel
+deployment and close both signup switches. Leave the additive database upgrade
+in place while investigating. Do not drop profiles/Auth tables or replace live
+spots with the snapshot: that can discard later accounts and contributions.
+If data recovery is needed, restore to isolation first and plan a data-preserving
+forward fix. Reapply recorded deletions before a recovered database goes live.
+[ICO erasure and backups](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/individual-rights/right-to-erasure/).
+
+Set a reminder to remove the temporary snapshot within **30 days of the actual
+migration date**, after the rollout and independent backup are verified. Its
+fixed name does not mean the migration ran on 5 December. Owner-only cleanup:
+
+```sql
+drop table private.spots_before_accounts_20261205;
+```
+
+This drops only the temporary snapshot. Account deletion works without it.
+Configure or perform the chosen moderation/log retention cleanup; the migration
+does not install a scheduler. Restrict backup access and enforce backup retention.
+Monitor privacy mail, abuse and service quotas, and maintain dependency updates.
+
+For an incident, contain it, preserve necessary evidence, assess affected people
+and record the decision. Report a reportable breach to the ICO without undue
+delay and within 72 hours of awareness; notify affected people where required.
+[ICO incident guidance](https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/).
+
+The ICO flags some guidance as under review following the Data (Use and Access)
+Act. Recheck applicable rules during legal review. This guide supports a careful
+rollout; it does not certify GDPR compliance or promise that nothing can break.
